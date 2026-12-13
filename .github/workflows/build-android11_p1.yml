@@ -170,8 +170,28 @@ jobs:
                     "            modeListener?.let { manager.addOnModeChangedListener(context.mainExecutor, it) }")
           patch(VA, "            manager.removeOnModeChangedListener(modeListener)",
                     "            modeListener?.let { manager.removeOnModeChangedListener(it) }")
+          # 14. AppSearch (API 31): lewati dari pemanggilnya, karena kelasnya tidak ada di Android 11
+          SI = "feature/system/src/main/kotlin/ai/opencode/feature/system/SystemIntegrationClient.kt"
+          patch(SI, "                    SystemSearchIndex.index(context, job.server, previous)",
+                    "                    if (android.os.Build.VERSION.SDK_INT >= 31) SystemSearchIndex.index(context, job.server, previous)")
+          patch(SI, "                SystemSearchIndex.remove(context, job.key)",
+                    "                if (android.os.Build.VERSION.SDK_INT >= 31) SystemSearchIndex.remove(context, job.key)")
           print("Semua patch Android 11 berhasil")
           PYEOF
+
+      # Tanda tangan tetap supaya APK baru bisa menimpa yang lama tanpa uninstall.
+      - name: Pasang keystore tetap
+        working-directory: .
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+            echo "Keystore tetap dipasang"
+          else
+            echo "::warning::Secret DEBUG_KEYSTORE_BASE64 belum diisi, APK memakai kunci acak (harus uninstall setiap update)"
+          fi
 
       - name: Build debug APK
         run: |
