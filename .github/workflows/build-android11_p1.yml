@@ -131,6 +131,20 @@ jobs:
           patch("feature/system/src/main/kotlin/ai/opencode/feature/system/intents/SystemSearchIndex.kt",
                 "        session?.let { return it }\n",
                 "        if (android.os.Build.VERSION.SDK_INT < 31) return null\n        session?.let { return it }\n")
+          # 11. Shader AGSL (RuntimeShader, API 33) di onboarding, indikator koneksi, dan orb agent.
+          # Layar suara sudah aman sendiri (renderer dibuat lewat runCatching).
+          patch("feature/settings/src/main/kotlin/ai/opencode/feature/settings/onboarding/ResonanceField.kt",
+                "                val ground = RuntimeShader(ResonanceGroundShaderSource)\n",
+                "                if (android.os.Build.VERSION.SDK_INT < 33) return@drawWithCache onDrawBehind {}\n"
+                "                val ground = RuntimeShader(ResonanceGroundShaderSource)\n")
+          patch("feature/settings/src/main/kotlin/ai/opencode/feature/settings/connection/ConnectionScope.kt",
+                "fun ConnectionScopeView(monitor: ConnectionMonitor, isHidden: Boolean, modifier: Modifier = Modifier) {\n",
+                "fun ConnectionScopeView(monitor: ConnectionMonitor, isHidden: Boolean, modifier: Modifier = Modifier) {\n"
+                "    if (android.os.Build.VERSION.SDK_INT < 33) return\n")
+          patch("feature/session/src/main/kotlin/ai/opencode/feature/session/agentactivity/AgentActivityOrb.kt",
+                "fun DrawScope.drawAgentActivityOrb(field: GyroField?, cells: List<GyroCell> = GyroCell.seven, dark: Boolean) {\n",
+                "fun DrawScope.drawAgentActivityOrb(field: GyroField?, cells: List<GyroCell> = GyroCell.seven, dark: Boolean) {\n"
+                "    if (android.os.Build.VERSION.SDK_INT < 33) return\n")
           print("Semua patch Android 11 berhasil")
           PYEOF
 
