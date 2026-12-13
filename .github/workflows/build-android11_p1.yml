@@ -176,6 +176,13 @@ jobs:
                     "                    if (android.os.Build.VERSION.SDK_INT >= 31) SystemSearchIndex.index(context, job.server, previous)")
           patch(SI, "                SystemSearchIndex.remove(context, job.key)",
                     "                if (android.os.Build.VERSION.SDK_INT >= 31) SystemSearchIndex.remove(context, job.key)")
+          # 15. Class.getPackageName() tidak ada di Android 11 (crash di widget Home)
+          patch("feature/system/src/main/kotlin/ai/opencode/feature/system/widgets/home/HomeWidgets.kt",
+                "HomeWidgets::class.java.packageName",
+                "HomeWidgets::class.java.name.substringBeforeLast('.')")
+          patch("feature/system/src/debug/kotlin/ai/opencode/feature/system/widgets/home/HomeWidgetLabActivity.kt",
+                "HomeWidgets::class.java.packageName",
+                "HomeWidgets::class.java.name.substringBeforeLast('.')")
           print("Semua patch Android 11 berhasil")
           PYEOF
 
