@@ -145,6 +145,11 @@ jobs:
                 "fun DrawScope.drawAgentActivityOrb(field: GyroField?, cells: List<GyroCell> = GyroCell.seven, dark: Boolean) {\n",
                 "fun DrawScope.drawAgentActivityOrb(field: GyroField?, cells: List<GyroCell> = GyroCell.seven, dark: Boolean) {\n"
                 "    if (android.os.Build.VERSION.SDK_INT < 33) return\n")
+          # 12. WindowInsets.getRoundedCorner baru ada di API 31 (crash saat layar Home/drawer terbuka)
+          patch("feature/drawer/src/main/kotlin/ai/opencode/feature/drawer/motion/DrawerMotion.kt",
+                "        val insets = view.rootWindowInsets ?: return 0\n",
+                "        val insets = view.rootWindowInsets ?: return 0\n"
+                "        if (android.os.Build.VERSION.SDK_INT < 31) return 0\n")
           print("Semua patch Android 11 berhasil")
           PYEOF
 
