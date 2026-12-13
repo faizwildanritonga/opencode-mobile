@@ -97,6 +97,10 @@ jobs:
           patch("feature/drawer/src/main/kotlin/ai/opencode/feature/drawer/catchup/CatchUpDriftField.kt",
                 "        if (widthPx < 1 || heightPx < 1 || scale <= 0) return null\n",
                 "        if (widthPx < 1 || heightPx < 1 || scale <= 0) return null\n        val shader = shaderOrNull ?: return null\n")
+          # 8. UiModeManager.setApplicationNightMode baru ada di API 31 (crash saat startup di Android 11)
+          patch("app/src/main/kotlin/ai/opencode/app/MainActivity.kt",
+                "                uiModeManager.setApplicationNightMode(mode)\n",
+                "                if (android.os.Build.VERSION.SDK_INT >= 31) uiModeManager.setApplicationNightMode(mode)\n")
           print("Semua patch Android 11 berhasil")
           PYEOF
 
