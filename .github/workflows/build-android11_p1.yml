@@ -150,6 +150,26 @@ jobs:
                 "        val insets = view.rootWindowInsets ?: return 0\n",
                 "        val insets = view.rootWindowInsets ?: return 0\n"
                 "        if (android.os.Build.VERSION.SDK_INT < 31) return 0\n")
+          # 13. AudioManager.addOnModeChangedListener / OnModeChangedListener baru ada di API 31
+          D = "feature/composer/src/main/kotlin/ai/opencode/feature/composer/DictationAudio.kt"
+          patch(D, "        audioManager.addOnModeChangedListener(Executor(main::post)) { mode ->",
+                   "        if (android.os.Build.VERSION.SDK_INT >= 31) audioManager.addOnModeChangedListener(Executor(main::post)) { mode ->")
+          patch(D, "        val modes = AudioManager.OnModeChangedListener { mode ->",
+                   "        val modes = if (android.os.Build.VERSION.SDK_INT < 31) null else AudioManager.OnModeChangedListener { mode ->")
+          patch(D, "        audioManager.addOnModeChangedListener(Executor(main::post), modes)",
+                   "        if (modes != null) audioManager.addOnModeChangedListener(Executor(main::post), modes)")
+          patch(D, "                audioManager.removeOnModeChangedListener(modes)",
+                   "                if (modes != null) audioManager.removeOnModeChangedListener(modes)")
+          patch("core/src/main/kotlin/ai/opencode/core/sound/SoundEffectsPlayback.kt",
+                "            audioManager.addOnModeChangedListener(handler::post) { mode ->",
+                "            if (android.os.Build.VERSION.SDK_INT >= 31) audioManager.addOnModeChangedListener(handler::post) { mode ->")
+          VA = "feature/voice/src/main/kotlin/ai/opencode/feature/voice/VoiceAudioEngine.kt"
+          patch(VA, "    private val modeListener = AudioManager.OnModeChangedListener {",
+                    "    private val modeListener: AudioManager.OnModeChangedListener? = if (android.os.Build.VERSION.SDK_INT < 31) null else AudioManager.OnModeChangedListener {")
+          patch(VA, "            manager.addOnModeChangedListener(context.mainExecutor, modeListener)",
+                    "            modeListener?.let { manager.addOnModeChangedListener(context.mainExecutor, it) }")
+          patch(VA, "            manager.removeOnModeChangedListener(modeListener)",
+                    "            modeListener?.let { manager.removeOnModeChangedListener(it) }")
           print("Semua patch Android 11 berhasil")
           PYEOF
 
