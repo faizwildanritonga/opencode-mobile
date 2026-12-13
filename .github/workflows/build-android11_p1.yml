@@ -1,0 +1,112 @@
+name: Build APK Android 11
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # SDK sudah ada di runner; cukup terima lisensi supaya Gradle bisa mengunduh platform 37.
+      - name: Terima lisensi Android SDK
+        working-directory: .
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Turunkan minSdk 33 -> 30 dan tambal API yang baru ada di Android 12/13.
+      - name: Patch kompatibilitas Android 11
+        run: |
+          python3 - . <<'PYEOF'
+          import pathlib, sys
+
+          root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
+
+          def patch(rel, old, new, count=1):
+              p = root / rel
+              s = p.read_text()
+              n = s.count(old)
+              if n != count:
+                  sys.exit(f"PATCH GAGAL {rel}: ditemukan {n}x, diharapkan {count}x:\n{old[:80]}")
+              p.write_text(s.replace(old, new))
+              print("ok", rel)
+
+          # 1. minSdk 33 -> 30 (Android 11)
+          patch("build-logic/src/main/kotlin/OpenCodePlugins.kt",
+                "const val MIN_SDK = 33", "const val MIN_SDK = 30")
+
+          # 2. Material You dynamic color baru ada di API 31
+          patch("core/src/main/kotlin/ai/opencode/core/ui/DynamicSystemTheme.kt",
+                "fun colorScheme(context: Context, isDark: Boolean): ColorScheme {\n",
+                "fun colorScheme(context: Context, isDark: Boolean): ColorScheme {\n"
+                "        if (android.os.Build.VERSION.SDK_INT < 31) {\n"
+                "            return if (isDark) androidx.compose.material3.darkColorScheme() else androidx.compose.material3.lightColorScheme()\n"
+                "        }\n")
+
+          # 3. Per-app language (LocaleManager) baru ada di API 33
+          patch("feature/settings/src/main/kotlin/ai/opencode/feature/settings/AppLanguageClient.kt",
+                "val context = dependency(AppContext)\n            val manager = context.getSystemService(LocaleManager::class.java)",
+                "val context = dependency(AppContext)\n"
+                "            if (android.os.Build.VERSION.SDK_INT < 33) return@lazy AppLanguageClient()\n"
+                "            val manager = context.getSystemService(LocaleManager::class.java)")
+
+          # 4. OnBackInvokedDispatcher baru ada di API 33
+          GUARD = ("if (android.os.Build.VERSION.SDK_INT < 33) return@DisposableEffect onDispose { }\n"
+                   "        val callback = OnBackInvokedCallback {")
+          for rel in [
+              "feature/transcript/src/main/kotlin/ai/opencode/feature/transcript/user/TranscriptUserBubble.kt",
+              "feature/transcript/src/main/kotlin/ai/opencode/feature/transcript/list/TranscriptList.kt",
+              "feature/composer/src/main/kotlin/ai/opencode/feature/composer/AgentPicker.kt",
+          ]:
+              patch(rel, "val callback = OnBackInvokedCallback {", GUARD)
+
+          # 5. setForegroundServiceBehavior baru ada di API 31
+          patch("feature/composer/src/main/kotlin/ai/opencode/feature/composer/DictationRecordingService.kt",
+                "            .setContentText(getString(R.string.composer_dictation_notification_text))\n"
+                "            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)\n",
+                "            .setContentText(getString(R.string.composer_dictation_notification_text))\n"
+                "        if (android.os.Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)\n")
+
+          # 6. POST_NOTIFICATIONS baru ada di API 33; di bawah itu notifikasi cukup areNotificationsEnabled
+          patch("feature/system/src/main/kotlin/ai/opencode/feature/system/notifications/SessionNotifications.kt",
+                "ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED\n        ) return",
+                "(android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)\n        ) return")
+
+          # 7. Shader AGSL (RuntimeShader) baru ada di API 33
+          patch("feature/transcript/src/main/kotlin/ai/opencode/feature/transcript/user/AgentMessageReveal.kt",
+                "    private val shader = RuntimeShader(AGENT_REVEAL_GLOW_AGSL)\n    private val brush = ShaderBrush(shader)\n",
+                "    private val shader: RuntimeShader? = if (android.os.Build.VERSION.SDK_INT >= 33) RuntimeShader(AGENT_REVEAL_GLOW_AGSL) else null\n"
+                "    private val brush: ShaderBrush? = shader?.let { ShaderBrush(it) }\n")
+          patch("feature/transcript/src/main/kotlin/ai/opencode/feature/transcript/user/AgentMessageReveal.kt",
+                "        if (light <= 1e-4) return\n        val (lift, glow)",
+                "        if (light <= 1e-4) return\n        val shader = shader ?: return\n        val brush = brush ?: return\n        val (lift, glow)")
+          patch("feature/drawer/src/main/kotlin/ai/opencode/feature/drawer/catchup/CatchUpDriftField.kt",
+                "    private val shader = RuntimeShader(SHADER)\n",
+                "    private val shaderOrNull: RuntimeShader? = if (android.os.Build.VERSION.SDK_INT >= 33) RuntimeShader(SHADER) else null\n")
+          patch("feature/drawer/src/main/kotlin/ai/opencode/feature/drawer/catchup/CatchUpDriftField.kt",
+                "        if (widthPx < 1 || heightPx < 1 || scale <= 0) return null\n",
+                "        if (widthPx < 1 || heightPx < 1 || scale <= 0) return null\n        val shader = shaderOrNull ?: return null\n")
+          print("Semua patch Android 11 berhasil")
+          PYEOF
+
+      - name: Build debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencode-android11-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
