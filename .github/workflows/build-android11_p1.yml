@@ -195,6 +195,200 @@ jobs:
                 "        }\n"
                 "    }\n"
                 "    // The release bundle is built unsigned; android-release.yml signs it with the Play upload key.\n    buildTypes {\n")
+          # 17. Foto: ACTION_PICK_IMAGES (pemilih foto Android 13) tidak ada di Android 12 ke bawah.
+          #     Pakai pemilih galeri standar (ACTION_OPEN_DOCUMENT); hasilnya diproses kode yang sama.
+          FI = "feature/composer/src/main/kotlin/ai/opencode/feature/composer/ComposerFileImport.kt"
+          patch(FI,
+                "        val intent = Intent(MediaStore.ACTION_PICK_IMAGES)\n",
+                "        if (android.os.Build.VERSION.SDK_INT < 33) {\n"
+                "            val legacy = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)\n"
+                "            if (maxItems > 1) legacy.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)\n"
+                "            if (includesVideos) {\n"
+                "                legacy.type = \"*/*\"\n"
+                "                legacy.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(\"image/*\", \"video/*\"))\n"
+                "            } else {\n"
+                "                legacy.type = \"image/*\"\n"
+                "            }\n"
+                "            return legacy\n"
+                "        }\n"
+                "        val intent = Intent(MediaStore.ACTION_PICK_IMAGES)\n")
+          patch(FI,
+                "destination.inputStream().use { it.readNBytes(4096) }",
+                "destination.inputStream().use { s -> val b = ByteArray(4096); val n = s.read(b); if (n > 0) b.copyOf(n) else ByteArray(0) }")
+
+          # 18. Tombol Back: pakai BackHandler standar AndroidX di Android 12 ke bawah (fungsi sama).
+          patch("feature/transcript/build.gradle.kts",
+                "    api(project(\":feature:media\"))\n",
+                "    api(project(\":feature:media\"))\n    implementation(libs.androidx.activity.compose)\n")
+          patch("feature/transcript/src/main/kotlin/ai/opencode/feature/transcript/user/TranscriptUserBubble.kt",
+                "private fun SelectionBackHandler(onBack: () -> Unit) {\n",
+                "private fun SelectionBackHandler(onBack: () -> Unit) {\n"
+                "    if (android.os.Build.VERSION.SDK_INT < 33) {\n"
+                "        androidx.activity.compose.BackHandler(onBack = onBack)\n"
+                "        return\n"
+                "    }\n")
+          patch("feature/transcript/src/main/kotlin/ai/opencode/feature/transcript/list/TranscriptList.kt",
+                "    if (!selection.isSelected || WindowInsets.isImeVisible) return\n",
+                "    if (!selection.isSelected || WindowInsets.isImeVisible) return\n"
+                "    if (android.os.Build.VERSION.SDK_INT < 33) {\n"
+                "        androidx.activity.compose.BackHandler { selection.clear(byReader = true) }\n"
+                "        return\n"
+                "    }\n")
+          patch("feature/composer/src/main/kotlin/ai/opencode/feature/composer/AgentPicker.kt",
+                "private fun AgentMenuBackHandler(enabled: Boolean, onBack: () -> Unit) {\n",
+                "private fun AgentMenuBackHandler(enabled: Boolean, onBack: () -> Unit) {\n"
+                "    if (android.os.Build.VERSION.SDK_INT < 33) {\n"
+                "        androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)\n"
+                "        return\n"
+                "    }\n")
+
+          # 19. Dikte untuk Android 11/12: pengenal suara standar yang memegang mikrofonnya sendiri.
+          DC = "feature/composer/src/main/kotlin/ai/opencode/feature/composer/DictationClient.kt"
+          patch(DC,
+                "loadModel = { install -> speech.loadedModel(install).model() },",
+                "loadModel = { install ->\n"
+                "                    if (android.os.Build.VERSION.SDK_INT < 33) LegacyDictation.model(context.applicationContext)\n"
+                "                    else speech.loadedModel(install).model()\n"
+                "                },")
+          patch("feature/composer/src/main/kotlin/ai/opencode/feature/composer/DictationAudio.kt",
+                "        DictationLatency.mark(\"session_active\")\n\n        val rate = sampleRates.firstOrNull {\n",
+                "        DictationLatency.mark(\"session_active\")\n\n"
+                "        if (android.os.Build.VERSION.SDK_INT < 33) {\n"
+                "            // Android 12 ke bawah: pengenal suara memegang mikrofon sendiri, jadi tidak ada AudioRecord di sini.\n"
+                "            DictationAudioSession.isRecording = true\n"
+                "            val legacyContext = context.applicationContext\n"
+                "            DictationRecordingService.start(legacyContext)\n"
+                "            val legacyStopped = java.util.concurrent.atomic.AtomicBoolean(false)\n"
+                "            return DictationCapture(\n"
+                "                format = DictationAudioFormat(sampleRate = 16_000, channelCount = 1),\n"
+                "                stop = {\n"
+                "                    if (legacyStopped.compareAndSet(false, true)) {\n"
+                "                        DictationAudioSession.isRecording = false\n"
+                "                        DictationRecordingService.stop(legacyContext)\n"
+                "                        audio.recordingStopped(recording)\n"
+                "                        DictationLevels.set(0f)\n"
+                "                    }\n"
+                "                },\n"
+                "            )\n"
+                "        }\n\n"
+                "        val rate = sampleRates.firstOrNull {\n")
+
+          LEGACY = '''package ai.opencode.feature.composer
+
+          import ai.opencode.core.log.AppLog
+          import android.content.Context
+          import android.content.Intent
+          import android.os.Bundle
+          import android.speech.RecognitionListener
+          import android.speech.RecognizerIntent
+          import android.speech.SpeechRecognizer
+          import java.util.Locale
+          import kotlinx.coroutines.CompletableDeferred
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.channels.Channel
+          import kotlinx.coroutines.channels.ReceiveChannel
+          import kotlinx.coroutines.withContext
+
+          /**
+           * Dikte untuk Android 12 ke bawah. Android 13 menyediakan pengenal suara on-device yang bisa diberi
+           * audio dari aplikasi; versi lama tidak, jadi di sini pengenal suara standar (layanan suara Google)
+           * memegang mikrofonnya sendiri dan kata-katanya mengalir sebagai hasil sementara.
+           */
+          internal object LegacyDictation {
+              suspend fun model(context: Context): DictationModel = withContext(Dispatchers.Main) {
+                  if (!SpeechRecognizer.isRecognitionAvailable(context)) throw DictationError.LocaleUnsupported()
+                  LegacySpeech(SpeechRecognizer.createSpeechRecognizer(context)).model()
+              }
+          }
+
+          /** Satu pengenal untuk satu rekaman. Hanya disentuh di main thread. */
+          private class LegacySpeech(private val recognizer: SpeechRecognizer) {
+              private val done = CompletableDeferred<Unit>()
+              private var results: Channel<DictationResult>? = null
+              private var destroyed = false
+
+              fun model(): DictationModel = DictationModel(
+                  start = { _, _ -> withContext(Dispatchers.Main) { listen() } },
+                  finish = {
+                      withContext(Dispatchers.Main) { if (!destroyed) recognizer.stopListening() }
+                      done.await()
+                  },
+                  cancel = {
+                      withContext(Dispatchers.Main) {
+                          if (!destroyed) recognizer.cancel()
+                          end(null)
+                      }
+                  },
+              )
+
+              private fun listen(): ReceiveChannel<DictationResult> {
+                  val channel = Channel<DictationResult>(Channel.UNLIMITED)
+                  results = channel
+                  recognizer.setRecognitionListener(Listener(channel))
+                  val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                      .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                      .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                      .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                      .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                  recognizer.startListening(intent)
+                  return channel
+              }
+
+              /** Mengakhiri hasil (dengan [failure] kalau ada) dan melepas pengenal. Main thread. */
+              private fun end(failure: Throwable?) {
+                  results?.close(failure)
+                  if (!destroyed) {
+                      destroyed = true
+                      recognizer.destroy()
+                  }
+                  DictationLevels.set(0f)
+                  done.complete(Unit)
+              }
+
+              private inner class Listener(private val channel: Channel<DictationResult>) : RecognitionListener {
+                  private fun text(bundle: Bundle?): String? =
+                      bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+
+                  override fun onPartialResults(partialResults: Bundle?) {
+                      val text = text(partialResults) ?: return
+                      channel.trySend(DictationResult(text, isFinal = false))
+                  }
+
+                  override fun onResults(results: Bundle?) {
+                      text(results)?.takeIf { it.isNotBlank() }?.let {
+                          channel.trySend(DictationResult(it, isFinal = true))
+                      }
+                      end(null)
+                  }
+
+                  override fun onRmsChanged(rmsdB: Float) {
+                      // Sekitar -2..10 dB untuk bicara; dipetakan ke 0..1 untuk gelombang suara.
+                      DictationLevels.set((rmsdB + 2f) / 12f)
+                  }
+
+                  override fun onError(error: Int) {
+                      when (error) {
+                          // Tidak ada yang diucapkan (lagi): rekaman selesai begitu saja.
+                          SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_CLIENT -> end(null)
+                          SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> end(DictationError.MicrophoneDenied())
+                          else -> {
+                              AppLog.voice.error("Dictation recognizer failed ($error, legacy)")
+                              end(DictationError.Recognizer(error))
+                          }
+                      }
+                  }
+
+                  override fun onReadyForSpeech(params: Bundle?) = Unit
+                  override fun onBeginningOfSpeech() = Unit
+                  override fun onBufferReceived(buffer: ByteArray?) = Unit
+                  override fun onEndOfSpeech() = Unit
+                  override fun onEvent(eventType: Int, params: Bundle?) = Unit
+              }
+          }
+          '''
+          NEWFILE = root / "feature/composer/src/main/kotlin/ai/opencode/feature/composer/DictationLegacy.kt"
+          NEWFILE.write_text(LEGACY)
+          print("ok", NEWFILE.name)
           print("Semua patch Android 11 berhasil")
           PYEOF
 
@@ -223,8 +417,10 @@ jobs:
         working-directory: .
         run: |
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/*.apk | grep -i "SHA-256"
-          echo "Kunci tetap yang benar diawali: 16117b6646db7cf5"
+          CERTS=$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/*.apk)
+          echo "$CERTS" | grep -i "SHA-256"
+          echo "$CERTS" | grep -qi "digest: 16117b6646db7cf5" || { echo "::error::Tanda tangan bukan kunci tetap"; exit 1; }
+          echo "OK: APK ditandatangani kunci tetap"
 
       - uses: actions/upload-artifact@v4
         with:
