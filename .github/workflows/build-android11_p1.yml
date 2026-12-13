@@ -192,13 +192,15 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            mkdir -p ~/.android
-            echo "$KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
-            echo "Keystore tetap dipasang"
-          else
-            echo "::warning::Secret DEBUG_KEYSTORE_BASE64 belum diisi, APK memakai kunci acak (harus uninstall setiap update)"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret DEBUG_KEYSTORE_BASE64 kosong atau tidak terbaca. Buat di Settings > Secrets and variables > Actions > tab Secrets > New repository secret (di fork ini, bukan Variables/Environment)."
+            exit 1
           fi
+          echo "Panjang secret: ${#KEYSTORE_BASE64} karakter (seharusnya sekitar 3536)"
+          mkdir -p ~/.android
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > ~/.android/debug.keystore
+          keytool -list -keystore ~/.android/debug.keystore -storepass android | grep -iE "androiddebugkey|SHA-256"
+          echo "Sidik jari yang benar diawali: 16:11:7B:66:46:DB:7C:F5"
 
       - name: Build debug APK
         run: |
