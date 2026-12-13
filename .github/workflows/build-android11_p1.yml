@@ -183,6 +183,18 @@ jobs:
           patch("feature/system/src/debug/kotlin/ai/opencode/feature/system/widgets/home/HomeWidgetLabActivity.kt",
                 "HomeWidgets::class.java.packageName",
                 "HomeWidgets::class.java.name.substringBeforeLast('.')")
+          # 16. Paksa Gradle memakai keystore tetap (~/.android/debug.keystore) untuk tanda tangan debug
+          patch("app/build.gradle.kts",
+                "    // The release bundle is built unsigned; android-release.yml signs it with the Play upload key.\n    buildTypes {\n",
+                "    signingConfigs {\n"
+                "        getByName(\"debug\") {\n"
+                "            storeFile = File(System.getProperty(\"user.home\"), \".android/debug.keystore\")\n"
+                "            storePassword = \"android\"\n"
+                "            keyAlias = \"androiddebugkey\"\n"
+                "            keyPassword = \"android\"\n"
+                "        }\n"
+                "    }\n"
+                "    // The release bundle is built unsigned; android-release.yml signs it with the Play upload key.\n    buildTypes {\n")
           print("Semua patch Android 11 berhasil")
           PYEOF
 
