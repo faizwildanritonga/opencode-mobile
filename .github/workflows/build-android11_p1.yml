@@ -101,6 +101,36 @@ jobs:
           patch("app/src/main/kotlin/ai/opencode/app/MainActivity.kt",
                 "                uiModeManager.setApplicationNightMode(mode)\n",
                 "                if (android.os.Build.VERSION.SDK_INT >= 31) uiModeManager.setApplicationNightMode(mode)\n")
+          # 9. Haptics: VibratorManager (API 31) dan VibrationAttributes (API 33)
+          H = "core/src/main/kotlin/ai/opencode/core/haptics/HapticsClient.kt"
+          patch(H,
+                "(context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator",
+                "if (android.os.Build.VERSION.SDK_INT >= 31) (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator else (context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)")
+          patch(H,
+                "private val touch = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)",
+                "private val touch: VibrationAttributes? = if (android.os.Build.VERSION.SDK_INT >= 33) VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH) else null")
+          patch(H,
+                "runCatching { vibrator.vibrate(effect, touch) }",
+                "runCatching { if (touch != null) vibrator.vibrate(effect, touch) else vibrator.vibrate(effect) }")
+
+          V = "feature/voice/src/main/kotlin/ai/opencode/feature/voice/VoiceHapticEngine.kt"
+          patch(V,
+                "context.getSystemService(VibratorManager::class.java).defaultVibrator",
+                "if (android.os.Build.VERSION.SDK_INT >= 31) context.getSystemService(VibratorManager::class.java).defaultVibrator else context.getSystemService(Vibrator::class.java)")
+          patch(V,
+                "        vibrator.vibrate(VibrationEffect.createWaveform(timings, levels, -1),\n"
+                "            VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_TOUCH).build())\n",
+                "        val waveform = VibrationEffect.createWaveform(timings, levels, -1)\n"
+                "        if (android.os.Build.VERSION.SDK_INT >= 33) {\n"
+                "            vibrator.vibrate(waveform, VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_TOUCH).build())\n"
+                "        } else {\n"
+                "            vibrator.vibrate(waveform)\n"
+                "        }\n")
+
+          # 10. AppSearch sistem (API 31)
+          patch("feature/system/src/main/kotlin/ai/opencode/feature/system/intents/SystemSearchIndex.kt",
+                "        session?.let { return it }\n",
+                "        if (android.os.Build.VERSION.SDK_INT < 31) return null\n        session?.let { return it }\n")
           print("Semua patch Android 11 berhasil")
           PYEOF
 
